@@ -1,0 +1,20 @@
+# FreeMote 参考仓库（本地 clone，不提交）
+refs/FreeMote/
+
+# Dependencies & build
+node_modules/
+dist/
+*.local
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Env & secrets
+.env
+.env.*
+
+# Logs
+*.log

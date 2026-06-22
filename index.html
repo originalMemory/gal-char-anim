@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>gal-char-anim viewer</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="stage">
+        <canvas id="viewer" width="960" height="720"></canvas>
+      </section>
+
+      <aside class="panel">
+        <header>
+          <h1>PSB Web Loader</h1>
+          <p>加载 FreeMote 已解析的 JSON / resx / PNG，先跑通基础立绘显示。</p>
+        </header>
+
+        <section class="card">
+          <h2>资源</h2>
+          <label>
+            FreeMote 输出目录
+            <input id="folderInput" type="file" webkitdirectory directory multiple />
+          </label>
+          <button id="loadButton" type="button">加载角色</button>
+          <p class="hint">选择包含 <code>*.decompressed.json</code>、<code>*.decompressed.resx.json</code> 和同名贴图目录的父目录，例如 <code>/Users/illusion/Downloads/psb</code>。</p>
+        </section>
+
+        <section class="card">
+          <h2>Motion</h2>
+          <div class="controls">
+            <button id="playButton" type="button" disabled>播放</button>
+            <button id="pauseButton" type="button" disabled>暂停</button>
+          </div>
+          <label>
+            时间 / 帧
+            <input id="timeSlider" type="range" min="0" max="1" step="0.1" value="0" disabled />
+          </label>
+          <div id="motionList" class="list empty">尚未加载</div>
+        </section>
+
+        <section class="card">
+          <h2>表情</h2>
+          <div id="expressionList" class="list empty">尚未加载</div>
+        </section>
+
+        <section class="card">
+          <h2>调试</h2>
+          <pre id="status">等待加载资源。</pre>
+        </section>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
