@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>E-mote WebGL — stchit01vll</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 1rem;
+    }
+    h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 0.5rem; }
+    p.hint { font-size: 0.85rem; color: #aaa; margin: 0 0 1rem; max-width: 720px; text-align: center; }
+    #stage {
+      background: #16213e;
+      border: 1px solid #334;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    #canvas { display: block; }
+    #panel {
+      margin-top: 1rem;
+      width: min(960px, 100%);
+      font-size: 0.85rem;
+    }
+    #status { color: #8cf; margin-bottom: 0.5rem; white-space: pre-wrap; }
+    #status.error { color: #f88; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+    label { color: #aaa; }
+    select, button {
+      background: #0f3460;
+      color: #eee;
+      border: 1px solid #446;
+      border-radius: 4px;
+      padding: 0.35rem 0.6rem;
+    }
+    button { cursor: pointer; }
+    button:hover { background: #1a5080; }
+    input[type="file"] {
+      max-width: min(360px, 100%);
+      font-size: 0.8rem;
+      color: #ccc;
+    }
+    #fileName { color: #888; font-size: 0.8rem; }
+    pre {
+      background: #0d1117;
+      border: 1px solid #334;
+      border-radius: 4px;
+      padding: 0.5rem;
+      overflow: auto;
+      max-height: 120px;
+      font-size: 0.75rem;
+    }
+  </style>
+  <script>
+    EmoteModule = EmoteModule || {};
+    EmoteModule.TOTAL_MEMORY = 100663296;
+  </script>
+  <script src="../../vendor/emote-webgl/polyfill.min.js"></script>
+  <script src="../../vendor/emote-webgl/emotedriver.js"></script>
+  <script src="../../vendor/emote-webgl/emoteplayer.js"></script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <h1>E-mote WebGL SDK 验证</h1>
+  <p class="hint">
+    使用官方 WASM 运行时加载 PSB / emtbytes。须通过 HTTP 访问（不能 file://）。
+    注意：FreeMote 反编译再打包的 PSB 多为 <strong>v4 + win</strong>，Viewer 能开，但 2018 WebGL SDK 通常需要
+    <strong>v3 + ems</strong>，需先用 <code>PsBuild port -p ems</code> 转换。
+  </p>
+  <div id="stage">
+    <canvas id="canvas" width="960" height="720"></canvas>
+  </div>
+  <div id="panel">
+    <div id="status">初始化中…</div>
+    <div class="row">
+      <label for="fileInput">模型文件</label>
+      <input id="fileInput" type="file" accept=".psb,.emtbytes,application/octet-stream" multiple />
+    </div>
+    <div id="fileName"></div>
+    <div class="row">
+      <label for="timelineSelect">主 Timeline</label>
+      <select id="timelineSelect" disabled></select>
+      <button id="playBtn" type="button" disabled>播放</button>
+      <button id="pauseBtn" type="button" disabled>暂停</button>
+    </div>
+    <div class="row">
+      <label>Scale</label>
+      <input id="scaleRange" type="range" min="0.1" max="1.5" step="0.05" value="0.45" />
+      <span id="scaleVal">0.45</span>
+    </div>
+    <pre id="debug"></pre>
+  </div>
+</body>
+</html>

@@ -1,3 +1,5 @@
+import { buildExpressionOptions } from "./expression.js";
+
 export async function loadCharacterFromDirectory(fileList) {
   const files = Array.from(fileList);
   if (files.length === 0) {
@@ -30,7 +32,7 @@ export async function loadCharacterFromDirectory(fileList) {
     baseMotion: base.motion ?? "",
     motions: buildTimelineList(data.metadata?.timelineControl ?? []),
     objectMotions: buildObjectMotionList(data.object ?? {}),
-    expressions: buildExpressionList(data.metadata ?? {}, data.object ?? {}),
+    expressions: buildExpressionOptions(data.metadata ?? {}, buildTimelineList(data.metadata?.timelineControl ?? []), data.object ?? {}),
     sourceRegions,
     atlasEntries,
     warnings: resources.warnings,
@@ -139,35 +141,6 @@ function buildObjectMotionList(objects) {
     }
   }
   return result;
-}
-
-function buildExpressionList(metadata, objects) {
-  const fromVariables = (metadata.instantVariableList ?? [])
-    .filter((label) => /^face_|mouth|eye|cheek|tear/.test(label))
-    .map((label) => ({ type: "variable", label }));
-
-  const fromMotions = [];
-  for (const [chara, objectValue] of Object.entries(objects)) {
-    for (const label of Object.keys(objectValue?.motion ?? {})) {
-      if (/怒|笑|泣|照|通常|face|mouth|eye|cheek|tear/i.test(label)) {
-        fromMotions.push({ type: "motion", chara, label });
-      }
-    }
-  }
-
-  return dedupeExpressions([...fromVariables, ...fromMotions]);
-}
-
-function dedupeExpressions(expressions) {
-  const seen = new Set();
-  return expressions.filter((expression) => {
-    const key = `${expression.type}:${expression.chara ?? ""}:${expression.label}`;
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
 }
 
 function findFileBySuffix(byPath, suffix) {

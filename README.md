@@ -44,6 +44,32 @@ python3 -m http.server 5173
 
 浏览器不能从单个 JSON 文件自动读取旁边的图片，所以页面使用“目录选择”一次性授权读取 JSON、resx 和子目录贴图。
 
+## E-mote WebGL SDK 验证（官方 WASM 运行时）
+
+SDK 已 vendored 在 `vendor/emote-webgl/`（2018/02/05 M2 官方 WebGL SDK，含 `emotedriver.js` + ES5 版 `emoteplayer.js`）。
+
+若自研 Canvas 路线无法完整还原 mesh 变形，可用该 SDK（与 FreeMote Viewer 同源 `EmotePlayer`）直接加载二进制 PSB。
+
+**格式注意**：FreeMote 反编译再打包的 PSB 多为 **PSB v4 + win 平台**（JSON 里 `"spec": "win"`）。FreeMote Viewer 能打开，但 **2018 E-mote WebGL SDK** 的样本均为 **PSB v3 + ems**。需先转换：
+
+```bash
+PsBuild port -p ems stchit01vll.decompressed.psb
+```
+
+转换后的文件在 demo 页通过文件选择器加载。
+
+1. 启动 HTTP 服务并打开 demo：
+
+```bash
+python -m http.server 5173
+```
+
+浏览器访问：`http://localhost:5173/apps/emote-viewer/`
+
+默认加载 `待機` timeline。若 `.decompressed.psb` 无法加载，可尝试 FreeMote `EmtConvert` 转 pure PSB，或导出 `.emtbytes`。
+
+> **许可**：E-mote WebGL SDK 与 FreeMote（CC BY-NC-SA）为不同许可，商用前请分别确认条款。
+
 ## 架构（规划）
 
 ```

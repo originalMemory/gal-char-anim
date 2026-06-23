@@ -3,11 +3,16 @@ const FRAME_TYPE_SINGLE = 1;
 const FRAME_TYPE_CONTINUOUS = 2;
 const FRAME_TYPE_TWEEN = 3;
 
+import {
+  inferDivisionFromFrameList,
+  mapVariableToLayerTime,
+} from "./motion.js";
+
 const TRANSFORM_FLIP = 0;
 const TRANSFORM_ANGLE = 1;
 const TRANSFORM_ZOOM = 2;
 const TRANSFORM_SLANT = 3;
-const ENABLE_EXPERIMENTAL_MESH_DEFORM = false;
+const ENABLE_MESH_DEFORM = true;
 
 export class CharacterRenderer {
   constructor(canvas) {
@@ -21,7 +26,7 @@ export class CharacterRenderer {
     this.clear();
 
     if (drawables.length === 0) {
-      return { drawables, bounds: null };
+      return { drawables, bounds: null, deformDrawables: 0 };
     }
 
     const bounds = getBounds(drawables);
@@ -33,7 +38,11 @@ export class CharacterRenderer {
     }
 
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    return { drawables, bounds };
+    return {
+      drawables,
+      bounds,
+      deformDrawables: drawables.filter((drawable) => hasEffectiveDeforms(drawable.deforms, drawable)).length,
+    };
   }
 
   clear() {
@@ -152,9 +161,11 @@ export function collectDrawables(character, state) {
     }
     stack.add(key);
 
-    const nestedLayer = character.data.object?.[motionChara]?.motion?.[motionName]?.layer;
+    const motionValue = character.data.object?.[motionChara]?.motion?.[motionName];
+    const nestedLayer = motionValue?.layer;
     if (nestedLayer) {
-      travel(nestedLayer, motionChara, motionName, getRepresentativeTime(character, motionChara, motionName), context, stack);
+      const nestedTime = state.layerTime ?? getRepresentativeTime(character, motionChara, motionName);
+      travel(nestedLayer, motionChara, motionName, nestedTime, context, stack);
     } else {
       warnings.push(`找不到嵌套 motion：${key}`);
     }
@@ -260,14 +271,12 @@ function interpolateFrameContent(from, to, time, fromTime, toTime) {
 
 function readMeshContent(content) {
   const bp = Array.isArray(content.mesh?.bp) ? content.mesh.bp.map((value) => number(value)) : null;
-  if (!bp && !isMeshRectIcon(content.icon)) {
+  const rect = parseMeshRect(content.icon);
+  if (!bp && !rect) {
     return null;
   }
 
-  return {
-    bp,
-    rect: parseMeshRect(content.icon),
-  };
+  return { bp, rect };
 }
 
 function interpolateMesh(from, to, amount) {
@@ -294,8 +303,8 @@ function buildContext(layer, frame, parent) {
   const inheritsAll = inheritAllAffine(layer);
   const matrix = inheritsAll ? multiplyMatrix(parent.matrix, local) : local;
   const deforms = parent.deforms.slice();
-  if (ENABLE_EXPERIMENTAL_MESH_DEFORM && number(layer.meshTransform) !== 0 && number(layer.meshSyncChildMask) !== 0 && frame.mesh?.bp && frame.mesh.rect) {
-    deforms.push(frame.mesh);
+  if (ENABLE_MESH_DEFORM && shouldApplyLayerDeform(layer, frame)) {
+    deforms.push(resolveDeform(frame.mesh, layer, frame));
   }
 
   return {
@@ -311,17 +320,95 @@ function buildContext(layer, frame, parent) {
   };
 }
 
+function shouldUseMeshDrawable(drawable) {
+  if (!drawable.mesh?.bp?.length) {
+    return false;
+  }
+  if (drawable.mesh.rect) {
+    return true;
+  }
+  return !isNeutralMesh(drawable.mesh.bp);
+}
+
+function isNeutralMesh(bp) {
+  const side = Math.sqrt(bp.length / 2);
+  if (!Number.isInteger(side) || side < 2) {
+    return true;
+  }
+  for (let row = 0; row < side; row++) {
+    for (let column = 0; column < side; column++) {
+      const index = (row * side + column) * 2;
+      const expectedX = column / (side - 1);
+      const expectedY = row / (side - 1);
+      if (Math.abs(bp[index] - expectedX) > 0.001 || Math.abs(bp[index + 1] - expectedY) > 0.001) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function drawDrawable(ctx, character, drawable, view) {
   const atlas = character.atlasEntries.get(drawable.region.resourceId) ?? character.atlasEntries.values().next().value;
   if (!atlas) {
     return;
   }
 
-  if (ENABLE_EXPERIMENTAL_MESH_DEFORM && (drawable.mesh?.bp || drawable.deforms?.length > 0)) {
+  if (ENABLE_MESH_DEFORM && shouldUseMeshDrawable(drawable)) {
     drawMeshDrawable(ctx, atlas.image, drawable, view);
     return;
   }
 
+  if (ENABLE_MESH_DEFORM && hasEffectiveDeforms(drawable.deforms, drawable)) {
+    drawFlatWithDeforms(ctx, atlas.image, drawable, view);
+    return;
+  }
+
+  drawFlatSprite(ctx, atlas.image, drawable, view);
+}
+
+function hasEffectiveDeforms(deforms, drawable) {
+  if (!deforms?.length) {
+    return false;
+  }
+  for (const deform of deforms) {
+    if (!deform?.bp?.length || !deform.rect || isNeutralMesh(deform.bp)) {
+      continue;
+    }
+    if (drawableIntersectsRect(drawable, deform.rect)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function drawableIntersectsRect(drawable, rect) {
+  const { width, height } = drawable.region;
+  const corners = [
+    { x: -drawable.originX, y: -drawable.originY },
+    { x: width - drawable.originX, y: -drawable.originY },
+    { x: width - drawable.originX, y: height - drawable.originY },
+    { x: -drawable.originX, y: height - drawable.originY },
+  ];
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const corner of corners) {
+    const world = transformPoint(drawable.matrix, corner.x, corner.y);
+    const x = drawable.x + world.x;
+    const y = drawable.y + world.y;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+
+  return !(maxX < rect.x || minX > rect.x + rect.width || maxY < rect.y || minY > rect.y + rect.height);
+}
+
+function drawFlatSprite(ctx, image, drawable, view) {
   const matrix = drawable.matrix;
   ctx.save();
   ctx.globalAlpha = clamp(drawable.opacity / 255, 0, 1);
@@ -334,7 +421,7 @@ function drawDrawable(ctx, character, drawable, view) {
     view.originY + (drawable.y + view.offsetY) * view.scale,
   );
   ctx.drawImage(
-    atlas.image,
+    image,
     drawable.region.left,
     drawable.region.top,
     drawable.region.width,
@@ -345,6 +432,52 @@ function drawDrawable(ctx, character, drawable, view) {
     drawable.region.height,
   );
   ctx.restore();
+}
+
+function drawFlatWithDeforms(ctx, image, drawable, view) {
+  const width = drawable.region.width;
+  const height = drawable.region.height;
+  const localCorners = [
+    { x: -drawable.originX, y: -drawable.originY },
+    { x: width - drawable.originX, y: -drawable.originY },
+    { x: width - drawable.originX, y: height - drawable.originY },
+    { x: -drawable.originX, y: height - drawable.originY },
+  ];
+  const screenCorners = localCorners.map((corner) => worldCorner(drawable, corner.x, corner.y, view));
+
+  ctx.save();
+  ctx.globalAlpha = clamp(drawable.opacity / 255, 0, 1);
+
+  const sx = drawable.region.left;
+  const sy = drawable.region.top;
+  const sw = width;
+  const sh = height;
+  const [p0, p1, p2, p3] = screenCorners;
+
+  drawTexturedTriangle(ctx, image, sx, sy, sw, sh, p0, p1, p2, [
+    { x: 0, y: 0 },
+    { x: sw, y: 0 },
+    { x: 0, y: sh },
+  ]);
+  drawTexturedTriangle(ctx, image, sx, sy, sw, sh, p1, p3, p2, [
+    { x: sw, y: 0 },
+    { x: sw, y: sh },
+    { x: 0, y: sh },
+  ]);
+
+  ctx.restore();
+}
+
+function worldCorner(drawable, localX, localY, view) {
+  const world = transformPoint(drawable.matrix, localX, localY);
+  const deformed = applyDeforms(drawable.deforms, {
+    x: drawable.x + world.x,
+    y: drawable.y + world.y,
+  });
+  return {
+    x: view.originX + (deformed.x + view.offsetX) * view.scale,
+    y: view.originY + (deformed.y + view.offsetY) * view.scale,
+  };
 }
 
 function drawMeshDrawable(ctx, image, drawable, view) {
@@ -388,29 +521,11 @@ function drawMeshDrawable(ctx, image, drawable, view) {
 }
 
 function drawDrawableWithoutMesh(ctx, image, drawable, view) {
-  const matrix = drawable.matrix;
-  ctx.save();
-  ctx.globalAlpha = clamp(drawable.opacity / 255, 0, 1);
-  ctx.setTransform(
-    matrix.a * view.scale,
-    matrix.b * view.scale,
-    matrix.c * view.scale,
-    matrix.d * view.scale,
-    view.originX + (drawable.x + view.offsetX) * view.scale,
-    view.originY + (drawable.y + view.offsetY) * view.scale,
-  );
-  ctx.drawImage(
-    image,
-    drawable.region.left,
-    drawable.region.top,
-    drawable.region.width,
-    drawable.region.height,
-    -drawable.originX,
-    -drawable.originY,
-    drawable.region.width,
-    drawable.region.height,
-  );
-  ctx.restore();
+  if (hasEffectiveDeforms(drawable.deforms, drawable)) {
+    drawFlatWithDeforms(ctx, image, drawable, view);
+    return;
+  }
+  drawFlatSprite(ctx, image, drawable, view);
 }
 
 function meshPoint(drawable, bp, side, column, row, view) {
@@ -440,6 +555,9 @@ function applyDeform(deform, point) {
   if (!deform?.bp || !deform.rect) {
     return point;
   }
+  if (isNeutralMesh(deform.bp)) {
+    return point;
+  }
 
   const rect = deform.rect;
   const side = Math.sqrt(deform.bp.length / 2);
@@ -447,8 +565,12 @@ function applyDeform(deform, point) {
     return point;
   }
 
-  const nx = clamp((point.x - rect.x) / rect.width, 0, 1);
-  const ny = clamp((point.y - rect.y) / rect.height, 0, 1);
+  const nx = (point.x - rect.x) / rect.width;
+  const ny = (point.y - rect.y) / rect.height;
+  if (nx < 0 || nx > 1 || ny < 0 || ny > 1) {
+    return point;
+  }
+
   const gx = nx * (side - 1);
   const gy = ny * (side - 1);
   const x0 = Math.min(side - 2, Math.floor(gx));
@@ -577,34 +699,83 @@ function getRepresentativeTime(character, chara, motion) {
 }
 
 function getLayerTime(character, variables = {}, chara, motion, layer, fallbackTime) {
-  const parameter = getLayerParameter(character, chara, motion, layer);
+  const parameter = resolveLayerParameter(character, chara, motion, layer);
   if (!parameter?.id || variables[parameter.id] == null) {
     return fallbackTime;
   }
 
-  const rangeBegin = number(parameter.rangeBegin);
-  const rangeEnd = number(parameter.rangeEnd);
-  const division = number(parameter.division);
-  if (Math.abs(rangeEnd - rangeBegin) < 0.0001 || division <= 0) {
-    return fallbackTime;
-  }
-
-  const value = clamp(number(variables[parameter.id]), Math.min(rangeBegin, rangeEnd), Math.max(rangeBegin, rangeEnd));
-  return (value - rangeBegin) * division / (rangeEnd - rangeBegin);
+  const mapped = mapVariableToLayerTime(parameter, variables[parameter.id], layer.frameList);
+  return mapped == null ? fallbackTime : mapped;
 }
 
-function getLayerParameter(character, chara, motion, layer) {
+function resolveLayerParameter(character, chara, motion, layer) {
   const parameterize = layer?.parameterize;
   if (parameterize == null) {
     return null;
   }
 
+  let parameter = null;
+  const parameterList = character.data.object?.[chara]?.motion?.[motion]?.parameter;
+
   if (typeof parameterize === "object") {
-    return parameterize;
+    parameter = { ...parameterize };
+  } else if (Array.isArray(parameterList)) {
+    parameter = parameterList[number(parameterize, -1)] ?? null;
   }
 
-  const parameterList = character.data.object?.[chara]?.motion?.[motion]?.parameter;
-  return Array.isArray(parameterList) ? parameterList[number(parameterize, -1)] : null;
+  if (!parameter) {
+    return null;
+  }
+
+  const id = typeof parameter.id === "string" ? parameter.id : String(parameter.id ?? "");
+  const fromList = findMotionParameterById(parameterList, id);
+  if (fromList) {
+    parameter = { ...fromList, ...parameter, id };
+  }
+
+  if (number(parameter.division) <= 0 && Array.isArray(layer.frameList)) {
+    parameter = { ...parameter, division: inferDivisionFromFrameList(layer.frameList) };
+  }
+
+  return parameter;
+}
+
+function findMotionParameterById(parameterList, id) {
+  if (!Array.isArray(parameterList) || !id) {
+    return null;
+  }
+  return parameterList.find((entry) => String(entry?.id ?? "") === id) ?? null;
+}
+
+function shouldApplyLayerDeform(layer, frame) {
+  if (!frame.mesh?.bp?.length) {
+    return false;
+  }
+  if (layer?.meshTransform != null && number(layer.meshTransform) === 0) {
+    return false;
+  }
+  const deform = resolveDeform(frame.mesh, layer, frame);
+  return Boolean(deform.rect && deform.bp?.length && !isNeutralMesh(deform.bp));
+}
+
+function resolveDeform(mesh, layer, frame = null) {
+  const rect = mesh?.rect
+    ?? parseMeshRect(layer?.markerRect)
+    ?? inferMeshRectFromFrame(frame);
+  return {
+    bp: mesh?.bp ?? null,
+    rect,
+  };
+}
+
+function inferMeshRectFromFrame(frame) {
+  if (!frame) {
+    return null;
+  }
+  if (frame.mesh?.rect) {
+    return frame.mesh.rect;
+  }
+  return null;
 }
 
 function createContext() {
