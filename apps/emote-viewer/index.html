@@ -25,7 +25,8 @@
       border-radius: 8px;
       overflow: hidden;
     }
-    #canvas { display: block; }
+    #canvas { display: block; cursor: grab; touch-action: none; }
+    #canvas.dragging { cursor: grabbing; }
     #panel {
       margin-top: 1rem;
       width: min(960px, 100%);
@@ -44,6 +45,26 @@
     }
     button { cursor: pointer; }
     button:hover { background: #1a5080; }
+    button.active { background: #2a7ab8; border-color: #6af; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .section { margin-bottom: 0.75rem; }
+    .section-title { color: #aaa; font-size: 0.8rem; margin-bottom: 0.35rem; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .btn-group button { font-size: 0.8rem; }
+    .fade-hint { color: #888; font-size: 0.75rem; margin: 0 0 0.5rem; }
+    .fade-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem;
+      margin-bottom: 0.45rem;
+      padding: 0.35rem 0;
+      border-bottom: 1px solid #2a3550;
+    }
+    .fade-row:last-child { border-bottom: none; }
+    .fade-label { min-width: 5.5rem; color: #ccc; font-size: 0.8rem; }
+    .fade-desc { color: #777; font-size: 0.72rem; flex: 1 1 100%; }
+    .fade-row input[type="range"] { width: 120px; }
     input[type="file"] {
       max-width: min(360px, 100%);
       font-size: 0.8rem;
@@ -73,8 +94,8 @@
   <h1>E-mote WebGL SDK 验证</h1>
   <p class="hint">
     使用官方 WASM 运行时加载 PSB / emtbytes。须通过 HTTP 访问（不能 file://）。
-    注意：FreeMote 反编译再打包的 PSB 多为 <strong>v4 + win</strong>，Viewer 能开，但 2018 WebGL SDK 通常需要
-    <strong>v3 + ems</strong>，需先用 <code>PsBuild port -p ems</code> 转换。
+    v4/win PSB 需先用 <code>PsBuild port -p ems</code> 转换。
+    加载后<strong>移动鼠标</strong>可脸部跟随（眼→头→身）；<strong>按住左键拖动</strong>平移立绘。
   </p>
   <div id="stage">
     <canvas id="canvas" width="960" height="720"></canvas>
@@ -91,11 +112,51 @@
       <select id="timelineSelect" disabled></select>
       <button id="playBtn" type="button" disabled>播放</button>
       <button id="pauseBtn" type="button" disabled>暂停</button>
+      <button id="resetPosBtn" type="button" disabled>复位位置</button>
     </div>
     <div class="row">
       <label>Scale</label>
       <input id="scaleRange" type="range" min="0.1" max="1.5" step="0.05" value="0.45" />
       <span id="scaleVal">0.45</span>
+    </div>
+    <div class="row">
+      <label>
+        <input id="faceTrackingToggle" type="checkbox" checked />
+        脸部跟随（瞳 / 头 / 身）
+      </label>
+    </div>
+    <div class="section" id="expressionSection" hidden>
+      <div class="section-title">表情</div>
+      <div class="row">
+        <span style="color:#aaa">预设</span>
+        <div id="expressionPresets" class="btn-group"></div>
+        <button id="resetExpressionBtn" type="button" disabled>重置表情</button>
+      </div>
+      <div class="row">
+        <label for="faceVarSelect">变脸变量</label>
+        <select id="faceVarSelect"></select>
+      </div>
+      <div id="faceVarFrames" class="btn-group"></div>
+      <div id="fadePartsSection" hidden>
+        <div class="section-title" style="margin-top:0.5rem">追加パーツ (fade_)</div>
+        <p class="fade-hint">与 face_* 不同：fade_ 控制可选附加贴图层（0–1 混合）。fade_w = 鼓脸（ぷくー頬膨らまし）。</p>
+        <div id="fadePartsList"></div>
+      </div>
+      <div id="diffTimelineSection" hidden>
+        <div class="row" style="margin-top:0.5rem">
+          <label for="diffSlotSelect">Diff 槽位</label>
+          <select id="diffSlotSelect">
+            <option value="1">Slot 1</option>
+            <option value="2">Slot 2</option>
+            <option value="3">Slot 3</option>
+            <option value="4">Slot 4</option>
+            <option value="5">Slot 5</option>
+            <option value="6">Slot 6</option>
+          </select>
+          <select id="diffTimelineSelect"></select>
+          <button id="clearDiffBtn" type="button">清除 Diff</button>
+        </div>
+      </div>
     </div>
     <pre id="debug"></pre>
   </div>
